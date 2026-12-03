@@ -149,6 +149,11 @@ class Config:
     lead_max_age_days: int = field(
         default_factory=lambda: _nonnegative_env_int("HARKEN_LEAD_MAX_AGE_DAYS", 3)
     )
+    # The Primovezo daily scan deletes stored posts older than this many days;
+    # 0 keeps them. It must cover the digest window so a post is never re-sent.
+    lead_retention_days: int = field(
+        default_factory=lambda: _nonnegative_env_int("HARKEN_LEAD_RETENTION_DAYS", 7)
+    )
     lead_fallback_alerts: bool = field(
         default_factory=lambda: _bool_env("HARKEN_LEAD_FALLBACK_ALERTS", True)
     )
@@ -275,6 +280,13 @@ class Config:
         if self.lead_min_score > 100:
             raise ValueError(
                 f"HARKEN_LEAD_MIN_SCORE must be at most 100 (got {self.lead_min_score})"
+            )
+        if self.lead_retention_days and (
+            self.lead_max_age_days == 0 or self.lead_retention_days < self.lead_max_age_days
+        ):
+            raise ValueError(
+                "HARKEN_LEAD_RETENTION_DAYS must be 0 or at least HARKEN_LEAD_MAX_AGE_DAYS "
+                f"(got {self.lead_retention_days} < {self.lead_max_age_days or 'unlimited'})"
             )
         if self.smtp_port > 65535:
             raise ValueError(f"HARKEN_SMTP_PORT must be at most 65535 (got {self.smtp_port})")
