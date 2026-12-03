@@ -6,7 +6,7 @@ live source. `_serve` (which blocks on uvicorn.run) is stubbed out.
 
 import csv
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -861,7 +861,7 @@ def test_primovezo_runner_sends_one_internal_digest(tmp_path, monkeypatch):
         author="buyer.bsky.social",
         text="Meklēju e-komercijas platformu jaunam interneta veikalam",
         url="https://bsky.app/profile/buyer/post/1",
-        created_at=datetime(2026, 9, 23, tzinfo=timezone.utc),
+        created_at=datetime.now(timezone.utc) - timedelta(hours=6),
         lead_relevant=True,
         lead_score=94,
         lead_category="ecommerce",
@@ -930,6 +930,112 @@ def test_primovezo_runner_sends_one_internal_digest(tmp_path, monkeypatch):
     with Store(db_path) as store:
         target = "lead-" + cli.resend_target_key(settings)
         assert store.pending_alerts_for_target(target) == []
+
+
+def _aged_lead(post: str, age: timedelta, **updates) -> Mention:
+    return Mention(
+        source="bluesky",
+        query=cli.PRIMOVEZO_LEAD_KEYWORDS[0][1],
+        author=f"{post}.bsky.social",
+        text="Meklēju e-komercijas platformu interneta veikalam",
+        url=f"https://bsky.app/profile/{post}/post/1",
+        created_at=datetime.now(timezone.utc) - age,
+        lead_relevant=True,
+        lead_score=90,
+        lead_category="ecommerce",
+        lead_reason="Konkrēts pieprasījums",
+        suggested_reply="Varu parādīt Primovezo.",
+        **updates,
+    )
+
+
+def test_primovezo_digest_leaves_out_leads_older_than_three_days(tmp_path, monkeypatch):
+    db_path = tmp_path / "aged.db"
+    fresh = _aged_lead("fresh", timedelta(days=2))
+    stale = _aged_lead("stale", timedelta(days=4))
+    delivered = []
+    calls = []
+
+    class FakePipeline:
+        def __init__(self, config):
+            self.config = config
+            self.store = Store(config.db_path)
+
+        def track(self, query, pages=3):
+            calls.append(query)
+            candidates = []
+            if len(calls) == 1:
+                candidates = [m.model_copy(update={"query": query}) for m in (fresh, stale)]
+                self.store.upsert(candidates)
+                self.store.save_lead_analysis(candidates)
+            return SimpleNamespace(
+                errors={},
+                retry_counts={},
+                lead_analysis_error=None,
+                lead_candidates=len(candidates),
+                lead_candidate_mentions=candidates,
+                fetched=len(candidates),
+                new=len(candidates),
+            )
+
+        def close(self):
+            self.store.close()
+
+    monkeypatch.delenv("HARKEN_LEAD_MAX_AGE_DAYS", raising=False)
+    monkeypatch.setenv("HARKEN_LEAD_LLM_PROVIDER", "openai")
+    monkeypatch.setenv("HARKEN_LLM_API_KEY", "test-key")
+    monkeypatch.setenv("HARKEN_RESEND_API_KEY", "re_test_key")
+    monkeypatch.setenv("HARKEN_RESEND_FROM", "noreply@primovezo.com")
+    monkeypatch.setenv("HARKEN_RESEND_TO", "owner@example.test")
+    monkeypatch.setattr(cli, "Pipeline", FakePipeline)
+    monkeypatch.setattr(cli, "get_provider", lambda name: SimpleNamespace(available=True))
+    monkeypatch.setattr(
+        cli,
+        "send_lead_digest_resend",
+        lambda settings, mentions: delivered.append(list(mentions)),
+    )
+
+    result = runner.invoke(cli.app, ["leads", "primovezo", "--delay", "0", "--db", str(db_path)])
+
+    assert result.exit_code == 0, result.output
+    assert [[mention.id for mention in batch] for batch in delivered] == [[fresh.id]]
+    assert "1 qualified lead(s) older than 3 day(s)" in result.output
+
+    report = runner.invoke(cli.app, ["leads", "report", "--db", str(db_path)])
+    assert "stale.bsky.social" in report.output
+
+
+def test_stale_lead_with_a_fresh_conversation_reply_is_kept():
+    from harken.models import ConversationPost
+
+    lead = _aged_lead("thread", timedelta(days=30))
+    lead.conversation = [
+        ConversationPost(id="root", text=lead.text, created_at=lead.created_at),
+        ConversationPost(
+            id="reply",
+            text="Es arī meklēju",
+            created_at=datetime.now(timezone.utc) - timedelta(hours=1),
+            depth=1,
+        ),
+    ]
+
+    fresh, stale_count = cli._split_stale_leads([lead], 3)
+
+    assert fresh == [lead]
+    assert stale_count == 0
+
+
+def test_zero_max_age_keeps_every_lead():
+    old = _aged_lead("old", timedelta(days=400))
+
+    assert cli._split_stale_leads([old], 0) == ([old], 0)
+
+
+def test_naive_lead_timestamp_is_treated_as_utc():
+    lead = _aged_lead("naive", timedelta(days=1))
+    lead.created_at = lead.created_at.replace(tzinfo=None)
+
+    assert cli._split_stale_leads([lead], 3) == ([lead], 0)
 
 
 def test_leads_report_shows_one_unique_post_for_overlapping_queries(tmp_path):
