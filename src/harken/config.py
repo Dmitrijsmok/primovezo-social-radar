@@ -144,6 +144,11 @@ class Config:
     lead_min_score: int = field(
         default_factory=lambda: _nonnegative_env_int("HARKEN_LEAD_MIN_SCORE", 70)
     )
+    # Qualified leads whose latest activity is older than this many days stay in
+    # the database but are left out of the digest; 0 disables the limit.
+    lead_max_age_days: int = field(
+        default_factory=lambda: _nonnegative_env_int("HARKEN_LEAD_MAX_AGE_DAYS", 3)
+    )
     lead_fallback_alerts: bool = field(
         default_factory=lambda: _bool_env("HARKEN_LEAD_FALLBACK_ALERTS", True)
     )

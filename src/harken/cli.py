@@ -782,9 +782,16 @@ def leads_primovezo(
         elif digest_email is not None:
             digest_target_key = "lead-" + email_target_key(digest_email)
 
+        fresh_mentions, stale_count = _split_stale_leads(candidate_mentions, cfg.lead_max_age_days)
+        if stale_count:
+            console.print(
+                f"[dim]{stale_count} qualified lead(s) older than {cfg.lead_max_age_days} "
+                "day(s) were stored but left out of the digest (see harken logs).[/dim]"
+            )
+
         if digest_target_key is not None:
             pipe.store.enqueue_alerts(
-                candidate_mentions,
+                fresh_mentions,
                 digest_target_key,
                 dedupe_across_queries=True,
             )
@@ -1775,6 +1782,25 @@ def _print_alert_result(result, *, lead_mode: bool = False) -> None:
         console.print(
             f"  [green]↗[/green] delivered {result.threshold_alerted} metric alert(s): {names}"
         )
+
+
+def _split_stale_leads(mentions: list[Mention], max_age_days: int) -> tuple[list[Mention], int]:
+    """Keep leads with activity in the last ``max_age_days`` days; 0 keeps all."""
+    if max_age_days <= 0:
+        return list(mentions), 0
+    cutoff = datetime.now(timezone.utc) - timedelta(days=max_age_days)
+    fresh = [mention for mention in mentions if _latest_activity(mention) >= cutoff]
+    return fresh, len(mentions) - len(fresh)
+
+
+def _latest_activity(mention: Mention) -> datetime:
+    # A new reply in an older conversation is still a fresh opportunity.
+    times = [mention.created_at, *(item.created_at for item in mention.conversation)]
+    return max(_as_utc(value) for value in times)
+
+
+def _as_utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
 
 
 def _print_retries(result) -> None:

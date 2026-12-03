@@ -176,6 +176,11 @@ as `mozello.lv` or `shopify.com`, hashtag, inflection or Latvian spelling such a
 is always a lead at the configured `HARKEN_LEAD_MIN_SCORE`, even when the classifier scored it
 lower. Non-Latvian posts are still rejected. The domains are also searched as separate keywords.
 
+The daily digest only includes qualified leads whose latest activity (the post or any reply in
+its conversation) is at most `HARKEN_LEAD_MAX_AGE_DAYS` days old, 3 by default. Older qualified
+leads, for example the backlog a new keyword finds on its first scan, are still stored and shown
+by `harken logs`, but they are not emailed. Set the variable to `0` to disable the limit.
+
 Social search APIs match whole words and do not support prefix wildcards such as `e-veikal*`,
 so the profile searches every case form of `e-veikals`, `internetveikals` and
 `interneta veikals` (for example `e-veikalā`, `e-veikaliem`, `internetveikalus`). The forms are
