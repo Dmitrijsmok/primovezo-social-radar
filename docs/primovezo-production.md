@@ -181,6 +181,11 @@ its conversation) is at most `HARKEN_LEAD_MAX_AGE_DAYS` days old, 3 by default. 
 leads, for example the backlog a new keyword finds on its first scan, are still stored and shown
 by `harken logs`, but they are not emailed. Set the variable to `0` to disable the limit.
 
+At the end of every daily scan the runner deletes stored posts (with their lead analysis and
+queued alerts) whose post date is older than `HARKEN_LEAD_RETENTION_DAYS`, 7 by default. The
+value must be at least `HARKEN_LEAD_MAX_AGE_DAYS`, so a post is never deleted while it could
+still be emailed and then sent a second time. `0` keeps stored posts forever.
+
 Social search APIs match whole words and do not support prefix wildcards such as `e-veikal*`,
 so the profile searches every case form of `e-veikals`, `internetveikals` and
 `interneta veikals` (for example `e-veikalā`, `e-veikaliem`, `internetveikalus`). The forms are

@@ -1005,6 +1005,50 @@ def test_primovezo_digest_leaves_out_leads_older_than_three_days(tmp_path, monke
     assert "stale.bsky.social" in report.output
 
 
+def test_primovezo_run_deletes_stored_posts_older_than_retention(tmp_path, monkeypatch):
+    db_path = tmp_path / "retention.db"
+    query = cli.PRIMOVEZO_LEAD_KEYWORDS[0][1]
+    kept = _aged_lead("kept", timedelta(days=6)).model_copy(update={"query": query})
+    old = _aged_lead("old", timedelta(days=8)).model_copy(update={"query": query})
+    with Store(db_path) as store:
+        store.upsert([kept, old])
+        store.save_lead_analysis([kept, old])
+
+    class FakePipeline:
+        def __init__(self, config):
+            self.store = Store(config.db_path)
+
+        def track(self, query, pages=3):
+            return SimpleNamespace(
+                errors={},
+                retry_counts={},
+                lead_analysis_error=None,
+                lead_candidates=0,
+                lead_candidate_mentions=[],
+                fetched=0,
+                new=0,
+            )
+
+        def close(self):
+            self.store.close()
+
+    monkeypatch.delenv("HARKEN_LEAD_RETENTION_DAYS", raising=False)
+    monkeypatch.delenv("HARKEN_LEAD_MAX_AGE_DAYS", raising=False)
+    monkeypatch.setenv("HARKEN_LEAD_LLM_PROVIDER", "openai")
+    monkeypatch.setenv("HARKEN_LLM_API_KEY", "test-key")
+    monkeypatch.setattr(cli, "Pipeline", FakePipeline)
+    monkeypatch.setattr(cli, "get_provider", lambda name: SimpleNamespace(available=True))
+
+    result = runner.invoke(cli.app, ["leads", "primovezo", "--delay", "0", "--db", str(db_path)])
+
+    assert result.exit_code == 0, result.output
+    assert "Retention: deleted 1 stored post(s) older than 7 day(s)" in result.output
+    with Store(db_path) as store:
+        assert [m.author for m in store.mentions(query, limit=None)] == ["kept.bsky.social"]
+        assert store.lead_analysis(query, old.id) is None
+        assert store.lead_analysis(query, kept.id) is not None
+
+
 def test_stale_lead_with_a_fresh_conversation_reply_is_kept():
     from harken.models import ConversationPost
 

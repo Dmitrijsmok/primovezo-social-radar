@@ -187,6 +187,7 @@ def test_lead_max_age_can_be_changed_or_disabled(monkeypatch):
     monkeypatch.setenv("HARKEN_LEAD_MAX_AGE_DAYS", "7")
     assert config.Config().lead_max_age_days == 7
     monkeypatch.setenv("HARKEN_LEAD_MAX_AGE_DAYS", "0")
+    monkeypatch.setenv("HARKEN_LEAD_RETENTION_DAYS", "0")
     assert config.Config().lead_max_age_days == 0
 
 
@@ -194,6 +195,28 @@ def test_negative_lead_max_age_is_rejected(monkeypatch):
     monkeypatch.setenv("HARKEN_LEAD_MAX_AGE_DAYS", "-1")
     with pytest.raises(ValueError, match="HARKEN_LEAD_MAX_AGE_DAYS"):
         config.Config()
+
+
+def test_lead_retention_defaults_to_seven_days(monkeypatch):
+    monkeypatch.delenv("HARKEN_LEAD_RETENTION_DAYS", raising=False)
+    monkeypatch.delenv("HARKEN_LEAD_MAX_AGE_DAYS", raising=False)
+    assert config.Config().lead_retention_days == 7
+
+
+def test_lead_retention_shorter_than_digest_window_is_rejected(monkeypatch):
+    monkeypatch.setenv("HARKEN_LEAD_MAX_AGE_DAYS", "3")
+    monkeypatch.setenv("HARKEN_LEAD_RETENTION_DAYS", "2")
+    with pytest.raises(ValueError, match="HARKEN_LEAD_RETENTION_DAYS"):
+        config.Config()
+
+
+def test_lead_retention_needs_a_digest_age_limit(monkeypatch):
+    monkeypatch.setenv("HARKEN_LEAD_MAX_AGE_DAYS", "0")
+    monkeypatch.setenv("HARKEN_LEAD_RETENTION_DAYS", "7")
+    with pytest.raises(ValueError, match="HARKEN_LEAD_RETENTION_DAYS"):
+        config.Config()
+    monkeypatch.setenv("HARKEN_LEAD_RETENTION_DAYS", "0")
+    assert config.Config().lead_retention_days == 0
 
 
 def test_lead_excluded_authors_are_casefolded_at_match_time(monkeypatch):

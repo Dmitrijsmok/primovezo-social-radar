@@ -815,6 +815,18 @@ def leads_primovezo(
                         pipe.store.mark_alerts_delivered(query, ids, digest_target_key)
                     digest_delivered = len(pending)
                     digest_pending = 0
+
+        if cfg.lead_retention_days:
+            retention_cutoff = datetime.now(timezone.utc) - timedelta(days=cfg.lead_retention_days)
+            try:
+                purged = pipe.store.delete_before(retention_cutoff)
+            except Exception as exc:
+                operational_issues.append(f"retention cleanup failed: {type(exc).__name__}: {exc}")
+            else:
+                console.print(
+                    f"[dim]Retention: deleted {purged} stored post(s) older than "
+                    f"{cfg.lead_retention_days} day(s).[/dim]"
+                )
     except KeyboardInterrupt:
         console.print("\n[dim]Primovezo lead scan stopped.[/dim]")
         raise typer.Exit(130) from None
