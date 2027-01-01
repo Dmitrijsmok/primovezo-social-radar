@@ -413,7 +413,7 @@ def test_primovezo_auto_enables_threads_when_token_is_configured(tmp_path, monke
 
     class FakePipeline:
         def __init__(self, config):
-            seen.append((tuple(config.sources), config.threads_access_token))
+            seen.append((tuple(config.sources), config.threads_access_token, config.threads_lang))
 
         def track(self, query, pages=3):
             return SimpleNamespace(
@@ -447,7 +447,7 @@ def test_primovezo_auto_enables_threads_when_token_is_configured(tmp_path, monke
     )
 
     assert result.exit_code == 0, result.output
-    assert seen == [(("bluesky", "threads"), "threads-token")]
+    assert seen == [(("bluesky", "threads"), "threads-token", "lv")]
 
 
 def test_primovezo_recent_auto_enables_threads_when_token_is_configured(tmp_path, monkeypatch):
@@ -455,7 +455,7 @@ def test_primovezo_recent_auto_enables_threads_when_token_is_configured(tmp_path
 
     class FakePipeline:
         def __init__(self, config):
-            seen.append((tuple(config.sources), config.threads_access_token))
+            seen.append((tuple(config.sources), config.threads_access_token, config.threads_lang))
 
         def track(self, query, **kwargs):
             return SimpleNamespace(
@@ -489,7 +489,7 @@ def test_primovezo_recent_auto_enables_threads_when_token_is_configured(tmp_path
     )
 
     assert result.exit_code == 0, result.output
-    assert seen == [(("bluesky", "threads"), "threads-token")]
+    assert seen == [(("bluesky", "threads"), "threads-token", "lv")]
 
 
 def test_primovezo_only_auto_enables_free_official_sources(tmp_path, monkeypatch):
