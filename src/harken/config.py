@@ -219,6 +219,9 @@ class Config:
     threads_access_token: str | None = field(
         default_factory=lambda: os.getenv("HARKEN_THREADS_ACCESS_TOKEN") or None
     )
+    threads_lang: str | None = field(
+        default_factory=lambda: (os.getenv("HARKEN_THREADS_LANG") or "").strip() or None
+    )
     rss_feeds: list[str] = field(default_factory=lambda: _env_list("HARKEN_RSS_FEEDS"))
     webhook_url: str | None = field(default_factory=lambda: os.getenv("HARKEN_WEBHOOK_URL") or None)
     email_to: list[str] = field(default_factory=lambda: _env_list("HARKEN_EMAIL_TO"))
@@ -369,5 +372,5 @@ class Config:
                 "region_code": self.tiktok_region_code,
             }
         if name == "threads":
-            return {"access_token": self.threads_access_token}
+            return {"access_token": self.threads_access_token, "lang": self.threads_lang}
         return {}

@@ -215,6 +215,8 @@ light-touch Primovezo mention would be relevant. Primovezo scans Bluesky by defa
 Mastodon when their credentials are configured. Bluesky and X are filtered toward
 Latvian at the provider level, YouTube is biased to Latvian content viewable in Latvia,
 and Mastodon is locally filtered to Latvian where the status exposes a language tag.
+Threads keyword search is fuzzy and has no language parameter, so Threads posts that do not
+look Latvian are dropped locally before classification.
 Every source still passes through the same strict original-Latvian classifier. The
 recent scan does not move the daily incremental cursor and does not send email.
 

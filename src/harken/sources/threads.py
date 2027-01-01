@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime, timezone
 
 import httpx
 
+from harken.language import looks_latvian
 from harken.models import ConversationPost, Mention
 from harken.sources.base import FetchPage, Source
 
@@ -17,6 +19,7 @@ _REPLY_FIELDS = (
     "id,text,username,permalink,timestamp,has_replies,is_reply,"
     "is_reply_owned_by_me,root_post,replied_to"
 )
+_LANGUAGE_FILTERS: dict[str, Callable[[str | None], bool]] = {"lv": looks_latvian}
 
 
 class ThreadsSource(Source):
@@ -27,6 +30,11 @@ class ThreadsSource(Source):
     def __init__(self, access_token: str | None = None, **options):
         super().__init__(**options)
         self.access_token = access_token
+        lang = (options.get("lang") or "").strip().lower()
+        if lang and lang not in _LANGUAGE_FILTERS:
+            supported = ", ".join(sorted(_LANGUAGE_FILTERS))
+            raise ValueError(f"Threads language filter supports only: {supported}")
+        self._in_language = _LANGUAGE_FILTERS.get(lang)
 
     def fetch(self, query: str, limit: int = 50) -> list[Mention]:
         return self.fetch_page(query, limit=limit).mentions
@@ -96,13 +104,28 @@ class ThreadsSource(Source):
                 if post.get("is_reply") is True and not _relation_id(post.get("root_post")):
                     continue
 
+                # Keyword search is fuzzy and has no language parameter, so
+                # most hits are foreign: drop a foreign post before asking for
+                # its conversation, and a reply once its conversation is known.
+                in_language = self._in_language
+                is_reply = post.get("is_reply") is True
+                if in_language and not is_reply and not in_language(post.get("text")):
+                    continue
+
                 mention = _mention_with_context(client, query, post)
-                if mention is not None:
-                    mentions.append(mention)
+                if mention is None:
+                    continue
+                if in_language and is_reply and not _conversation_in_language(mention, in_language):
+                    continue
+                mentions.append(mention)
 
         paging = data.get("paging") or {}
         cursors = paging.get("cursors") or {}
         return FetchPage(mentions, cursors.get("after"))
+
+
+def _conversation_in_language(mention: Mention, in_language: Callable[[str | None], bool]) -> bool:
+    return in_language(mention.text) or any(in_language(item.text) for item in mention.conversation)
 
 
 def _mention_with_context(

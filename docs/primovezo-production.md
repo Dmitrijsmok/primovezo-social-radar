@@ -162,6 +162,16 @@ Limits of the keyword-search API, as observed on 2027-01-01:
   2,200 queries per user in 24 hours can page through, and the API has no language
   parameter. Latvian posts that mention only such a brand cannot be found this way;
   Threads leads come from `Mozello` and the Latvian phrases.
+- Matching is fuzzy, not whole-word: `internetveikalos` returned English posts containing
+  "internet". In the first public scan 87 of 634 stored Threads posts contained every word
+  of their keyword, and only 1 of the 6 leads it found did, so the fuzzy matches are where
+  the leads come from and a stricter keyword check would lose them.
+
+Because of that, Primovezo scans set the Threads language filter to `lv`: a Threads post is
+dropped before classification unless it, or a post in its conversation, looks Latvian (a
+Latvian letter such as ā, ē, ķ or ņ, or at least two common Latvian words for text typed
+without diacritics). In that first scan 245 of the 634 posts and all lead rows passed this
+check. The classifier still makes the final language decision.
 
 Check configured social sources and Threads token health without exposing secrets:
 

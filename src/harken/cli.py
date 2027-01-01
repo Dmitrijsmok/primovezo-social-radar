@@ -141,9 +141,11 @@ def _primovezo_auto_sources(cfg: Config) -> list[str]:
 
 
 def _apply_primovezo_source_locales(cfg: Config) -> None:
-    """Bias provider-side discovery to Latvia/Latvian before strict AI filtering."""
+    """Bias discovery to Latvia/Latvian before strict AI filtering."""
     if "bluesky" in cfg.sources:
         cfg.bluesky_lang = "lv"
+    if "threads" in cfg.sources:
+        cfg.threads_lang = "lv"
 
 
 @threads_app.command("status")
