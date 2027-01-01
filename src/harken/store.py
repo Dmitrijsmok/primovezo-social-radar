@@ -310,32 +310,23 @@ class Store:
         return target
 
     def count_before(self, cutoff: datetime, query: str | None = None) -> int:
-        """Count mentions older than an absolute timestamp."""
-        where, args = _before_filter(cutoff, query)
+        """Count mentions whose latest activity is older than an absolute timestamp."""
         with closing(self._conn.cursor()) as cur:
-            cur.execute(f"SELECT COUNT(*) AS n FROM mentions{where}", args)
-            return cur.fetchone()["n"]
+            return len(_inactive_before(cur, cutoff, query))
 
     def delete_before(self, cutoff: datetime, query: str | None = None) -> int:
-        """Delete old mentions and their alert state in one transaction."""
-        where, args = _before_filter(cutoff, query)
-        alert_where, alert_args = _before_filter(cutoff, query, table="m")
+        """Delete mentions with no activity since the cutoff, and their alert state.
+
+        A post with a newer reply in its stored conversation is kept, so a lead
+        that can still be emailed is never deleted and then sent a second time.
+        """
         with closing(self._conn.cursor()) as cur:
             cur.execute("BEGIN IMMEDIATE")
-            cur.execute(
-                f"""
-                DELETE FROM alert_outbox
-                WHERE EXISTS (
-                    SELECT 1 FROM mentions AS m{alert_where}
-                    AND m.query = alert_outbox.query AND m.id = alert_outbox.mention_id
-                )
-                """,
-                alert_args,
-            )
-            cur.execute(f"DELETE FROM mentions{where}", args)
-            deleted = max(cur.rowcount, 0)
+            expired = _inactive_before(cur, cutoff, query)
+            cur.executemany("DELETE FROM alert_outbox WHERE mention_id = ? AND query = ?", expired)
+            cur.executemany("DELETE FROM mentions WHERE id = ? AND query = ?", expired)
             self._conn.commit()
-        return deleted
+        return len(expired)
 
     def __enter__(self) -> Store:
         return self
@@ -1657,6 +1648,37 @@ def _before_filter(
         where += f" AND {prefix}query = ?"
         args.append(query)
     return where, args
+
+
+def _inactive_before(
+    cur: sqlite3.Cursor, cutoff: datetime, query: str | None
+) -> list[tuple[str, str]]:
+    """Return (id, query) of mentions older than the cutoff with no newer reply."""
+    where, args = _before_filter(cutoff, query, table="m")
+    cur.execute(
+        f"""
+        SELECT m.id, m.query, l.conversation
+        FROM mentions AS m
+        LEFT JOIN lead_analysis AS l ON l.mention_id = m.id AND l.query = m.query{where}
+        """,
+        args,
+    )
+    return [
+        (row["id"], row["query"])
+        for row in cur.fetchall()
+        if not _has_reply_since(row["conversation"], cutoff)
+    ]
+
+
+def _has_reply_since(conversation: str | None, cutoff: datetime) -> bool:
+    if not conversation:
+        return False
+    try:
+        replies = [ConversationPost.model_validate(item) for item in json.loads(conversation)]
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return False
+    since = cutoff.replace(tzinfo=timezone.utc) if cutoff.tzinfo is None else cutoff
+    return any(reply.created_at >= since for reply in replies)
 
 
 def _row_to_mention(r: sqlite3.Row) -> Mention:

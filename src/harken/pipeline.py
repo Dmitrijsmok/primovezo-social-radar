@@ -12,7 +12,7 @@ import math
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 import httpx
 
@@ -193,6 +193,12 @@ class Pipeline:
                 self._record_source_scan(query, name, mode, result, source_started)
             else:
                 self._record_source_scan(query, name, mode, result, source_started)
+
+        if mode == "incremental" and self.config.lead_enabled and self.config.lead_retention_days:
+            # Retention deletes these when the scan ends, so storing them would
+            # classify the same old posts again on every run.
+            cutoff = datetime.now(timezone.utc) - timedelta(days=self.config.lead_retention_days)
+            collected = [mention for mention in collected if mention.latest_activity >= cutoff]
 
         # Analyze sentiment locally by default. The opt-in LLM path is batched,
         # strictly validated, and falls back to the lexicon without losing data.

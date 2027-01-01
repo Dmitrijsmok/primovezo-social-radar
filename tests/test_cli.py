@@ -1049,6 +1049,69 @@ def test_primovezo_run_deletes_stored_posts_older_than_retention(tmp_path, monke
         assert store.lead_analysis(query, kept.id) is not None
 
 
+def test_primovezo_old_conversation_with_a_fresh_reply_is_emailed_once(tmp_path, monkeypatch):
+    db_path = tmp_path / "active-conversation.db"
+    query = cli.PRIMOVEZO_LEAD_KEYWORDS[0][1]
+    lead = _aged_lead("thread", timedelta(days=30)).model_copy(update={"query": query})
+    lead.conversation = [
+        ConversationPost(id="root", text=lead.text, created_at=lead.created_at),
+        ConversationPost(
+            id="reply",
+            text="Es arī meklēju",
+            created_at=datetime.now(timezone.utc) - timedelta(hours=1),
+            depth=1,
+        ),
+    ]
+    delivered = []
+
+    class FakePipeline:
+        def __init__(self, config):
+            self.config = config
+            self.store = Store(config.db_path)
+
+        def track(self, query, pages=3):
+            candidates = []
+            if query == lead.query and not self.store.existing_ids(query, [lead.id]):
+                candidates = [lead]
+                self.store.upsert(candidates)
+                self.store.save_lead_analysis(candidates)
+            return SimpleNamespace(
+                errors={},
+                retry_counts={},
+                lead_analysis_error=None,
+                lead_candidates=len(candidates),
+                lead_candidate_mentions=candidates,
+                fetched=len(candidates),
+                new=len(candidates),
+            )
+
+        def close(self):
+            self.store.close()
+
+    monkeypatch.delenv("HARKEN_LEAD_RETENTION_DAYS", raising=False)
+    monkeypatch.delenv("HARKEN_LEAD_MAX_AGE_DAYS", raising=False)
+    monkeypatch.setenv("HARKEN_LEAD_LLM_PROVIDER", "openai")
+    monkeypatch.setenv("HARKEN_LLM_API_KEY", "test-key")
+    monkeypatch.setenv("HARKEN_RESEND_API_KEY", "re_test_key")
+    monkeypatch.setenv("HARKEN_RESEND_FROM", "noreply@primovezo.com")
+    monkeypatch.setenv("HARKEN_RESEND_TO", "owner@example.test")
+    monkeypatch.setattr(cli, "Pipeline", FakePipeline)
+    monkeypatch.setattr(cli, "get_provider", lambda name: SimpleNamespace(available=True))
+    monkeypatch.setattr(
+        cli,
+        "send_lead_digest_resend",
+        lambda settings, mentions: delivered.append(list(mentions)),
+    )
+
+    for _ in range(2):
+        result = runner.invoke(
+            cli.app, ["leads", "primovezo", "--delay", "0", "--db", str(db_path)]
+        )
+        assert result.exit_code == 0, result.output
+
+    assert [[mention.id for mention in batch] for batch in delivered] == [[lead.id]]
+
+
 def test_stale_lead_with_a_fresh_conversation_reply_is_kept():
     from harken.models import ConversationPost
 

@@ -225,6 +225,33 @@ def test_retention_removes_old_mentions_and_matching_alert_state(tmp_path):
     db.close()
 
 
+def test_retention_keeps_an_old_post_whose_conversation_is_still_active(tmp_path):
+    db = Store(tmp_path / "active-conversation.db")
+    cutoff = datetime(2026, 7, 1, tzinfo=timezone.utc)
+    quiet = mk("quiet", source="threads", url="quiet")
+    active = mk("active", source="threads", url="active")
+    for mention in (quiet, active):
+        mention.lead_relevant = True
+        mention.lead_score = 90
+        mention.lead_category = "conversation"
+        mention.lead_reason = "Platformas izvēles diskusija"
+    quiet.conversation = [
+        ConversationPost(id="old-reply", created_at=cutoff - timedelta(days=1), depth=1)
+    ]
+    active.conversation = [
+        ConversationPost(id="new-reply", created_at=cutoff + timedelta(days=1), depth=1)
+    ]
+    db.upsert([quiet, active])
+    db.save_lead_analysis([quiet, active])
+    db.enqueue_alerts([quiet, active], "target")
+
+    assert db.count_before(cutoff) == 1
+    assert db.delete_before(cutoff) == 1
+    assert [row.text for row in db.mentions(limit=None)] == ["active"]
+    assert db.pending_alert_count("acme", "target") == 1
+    db.close()
+
+
 def test_pending_alerts_for_target_collects_cross_keyword_leads_once(tmp_path):
     db = Store(tmp_path / "digest-outbox.db")
     first = mk("same lead", source="bluesky", query="q1", url="https://x/shared")

@@ -1,14 +1,14 @@
 """End-to-end pipeline test with mocked HTTP — fetch → analyze → store."""
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
 import respx
 
 from harken.config import Config
-from harken.models import Mention, Sentiment
+from harken.models import ConversationPost, Mention, Sentiment
 from harken.pipeline import Pipeline
 from harken.store import Store
 
@@ -347,6 +347,77 @@ def test_pipeline_excludes_owned_authors_before_lead_classification(tmp_path, mo
         if mention.author == "dmitry.mokeyev"
     )
     assert pipe.store.lead_analysis("Shopify", own.id) is None
+    pipe.close()
+
+
+def test_incremental_lead_scan_skips_posts_past_retention(tmp_path, monkeypatch):
+    from harken.sources import REGISTRY
+    from harken.sources.base import Source
+
+    now = datetime.now(timezone.utc)
+    fresh_reply = ConversationPost(id="reply", created_at=now - timedelta(hours=1), depth=1)
+
+    class FakeSource(Source):
+        def fetch(self, query, limit=50):
+            return [
+                Mention(
+                    source="rss",
+                    query=query,
+                    author=author,
+                    text="Meklēju interneta veikala platformu",
+                    url=f"https://feed.test/{author}",
+                    created_at=now - age,
+                    conversation=conversation,
+                )
+                for author, age, conversation in (
+                    ("fresh", timedelta(days=1), []),
+                    ("expired", timedelta(days=8), []),
+                    ("revived", timedelta(days=30), [fresh_reply]),
+                )
+            ]
+
+    classified = []
+
+    def fake_classify(mentions, provider, **kwargs):
+        classified.append(sorted(mention.author for mention in mentions))
+        for mention in mentions:
+            mention.lead_relevant = True
+            mention.lead_score = 90
+            mention.lead_category = "ecommerce"
+            mention.lead_reason = "Relevant."
+            mention.suggested_reply = "Reply."
+
+    monkeypatch.setitem(REGISTRY, "rss", FakeSource)
+    monkeypatch.setattr("harken.pipeline.classify_leads", fake_classify)
+    monkeypatch.setattr(
+        "harken.pipeline.get_provider",
+        lambda name: type("Provider", (), {"available": True})(),
+    )
+
+    pipe = Pipeline(
+        Config(
+            db_path=str(tmp_path / "retention-ingest.db"),
+            sources=["rss"],
+            lead_enabled=True,
+            lead_llm_provider="openai",
+        )
+    )
+    daily = pipe.track("interneta veikals")
+    stored = sorted(m.author for m in pipe.store.mentions(query="interneta veikals", limit=None))
+
+    assert daily.fetched == 2
+    assert classified == [["fresh", "revived"]]
+    assert stored == ["fresh", "revived"]
+
+    window = pipe.track(
+        "interneta veikals",
+        since_override=now - timedelta(days=60),
+        classify_fetched=True,
+        update_source_state=False,
+    )
+
+    assert window.fetched == 3
+    assert classified[-1] == ["expired", "fresh", "revived"]
     pipe.close()
 
 
