@@ -122,8 +122,6 @@ def test_keyed_source_credentials_are_loaded_and_routed(monkeypatch):
     monkeypatch.setenv("HARKEN_TIKTOK_CLIENT_KEY", "research-key")
     monkeypatch.setenv("HARKEN_TIKTOK_CLIENT_SECRET", "research-secret")
     monkeypatch.setenv("HARKEN_TIKTOK_REGION_CODE", "lv")
-    monkeypatch.setenv("HARKEN_THREADS_ACCESS_TOKEN", "threads-token")
-    monkeypatch.setenv("HARKEN_THREADS_LANG", "lv")
 
     cfg = config.Config()
 
@@ -149,7 +147,6 @@ def test_keyed_source_credentials_are_loaded_and_routed(monkeypatch):
         "client_secret": "research-secret",
         "region_code": "LV",
     }
-    assert cfg.source_options("threads") == {"access_token": "threads-token", "lang": "lv"}
 
 
 def test_email_delivery_settings_are_loaded(monkeypatch):

@@ -215,10 +215,6 @@ light-touch Primovezo mention would be relevant. Primovezo scans Bluesky by defa
 Mastodon when their credentials are configured. Bluesky and X are filtered toward
 Latvian at the provider level, YouTube is biased to Latvian content viewable in Latvia,
 and Mastodon is locally filtered to Latvian where the status exposes a language tag.
-Threads search has no language parameter: when a keyword returns more than one page of
-results (a worldwide brand such as `Shopify`), Harken keeps only posts that look Latvian
-and reads up to ten result pages per request to find them. Keywords that fit in one page
-are not filtered.
 Every source still passes through the same strict original-Latvian classifier. The
 recent scan does not move the daily incremental cursor and does not send email.
 
