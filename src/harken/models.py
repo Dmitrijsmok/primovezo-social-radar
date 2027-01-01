@@ -101,6 +101,12 @@ class Mention(BaseModel):
         parts = [p for p in (self.title, self.text) if p]
         return "\n".join(parts).strip()
 
+    @property
+    def latest_activity(self) -> datetime:
+        """When the post or the newest reply in its conversation was written."""
+        times = [self.created_at, *(item.created_at for item in self.conversation)]
+        return max(_as_utc(value) for value in times)
+
     def compute_id(self) -> str:
         basis = self.url or f"{self.source}:{self.author}:{self.content[:200]}"
         return hashlib.sha1(basis.encode("utf-8")).hexdigest()[:16]
@@ -108,3 +114,7 @@ class Mention(BaseModel):
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _as_utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value

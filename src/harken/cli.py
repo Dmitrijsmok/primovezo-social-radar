@@ -1801,18 +1801,9 @@ def _split_stale_leads(mentions: list[Mention], max_age_days: int) -> tuple[list
     if max_age_days <= 0:
         return list(mentions), 0
     cutoff = datetime.now(timezone.utc) - timedelta(days=max_age_days)
-    fresh = [mention for mention in mentions if _latest_activity(mention) >= cutoff]
-    return fresh, len(mentions) - len(fresh)
-
-
-def _latest_activity(mention: Mention) -> datetime:
     # A new reply in an older conversation is still a fresh opportunity.
-    times = [mention.created_at, *(item.created_at for item in mention.conversation)]
-    return max(_as_utc(value) for value in times)
-
-
-def _as_utc(value: datetime) -> datetime:
-    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+    fresh = [mention for mention in mentions if mention.latest_activity >= cutoff]
+    return fresh, len(mentions) - len(fresh)
 
 
 def _print_retries(result) -> None:

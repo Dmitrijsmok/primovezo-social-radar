@@ -197,9 +197,16 @@ leads, for example the backlog a new keyword finds on its first scan, are still 
 by `harken logs`, but they are not emailed. Set the variable to `0` to disable the limit.
 
 At the end of every daily scan the runner deletes stored posts (with their lead analysis and
-queued alerts) whose post date is older than `HARKEN_LEAD_RETENTION_DAYS`, 7 by default. The
-value must be at least `HARKEN_LEAD_MAX_AGE_DAYS`, so a post is never deleted while it could
-still be emailed and then sent a second time. `0` keeps stored posts forever.
+queued alerts) whose latest activity is older than `HARKEN_LEAD_RETENTION_DAYS`, 7 by default.
+Latest activity means the same as in the digest: the post date or the newest stored reply in
+its conversation. The value must be at least `HARKEN_LEAD_MAX_AGE_DAYS`, so a post is never
+deleted while it could still be emailed and then sent a second time. `0` keeps stored posts
+forever.
+
+A lead scan also skips fetched posts that are already past that retention window before it
+classifies or stores them. Feeds and search results keep returning old items, and without
+this the same posts would be classified again on every run and deleted at its end.
+`harken leads recent --days N` is not affected: it scans the window you ask for.
 
 Social search APIs match whole words and do not support prefix wildcards such as `e-veikal*`,
 so the profile searches every case form of `e-veikals`, `internetveikals` and
