@@ -837,6 +837,109 @@ def test_threads_keyword_search_falls_back_when_relation_fields_are_rejected():
     assert page.mentions == []
 
 
+def _threads_post(post_id: str, text: str, **fields) -> dict:
+    return {
+        "id": post_id,
+        "username": f"user-{post_id}",
+        "text": text,
+        "permalink": f"https://www.threads.com/@user-{post_id}/post/{post_id}",
+        "timestamp": "2027-01-01T09:30:00+0000",
+        "is_reply": False,
+        "has_replies": False,
+        **fields,
+    }
+
+
+@respx.mock
+def test_threads_language_filter_drops_a_foreign_post_before_any_context_request():
+    search = respx.get("https://graph.threads.net/keyword_search").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "data": [
+                    _threads_post("en", "internet, do your magic", has_replies=True),
+                    _threads_post("lv", "Pārdod rotaļlietu veikalu un e-komercijas biznesu"),
+                ]
+            },
+        )
+    )
+
+    page = ThreadsSource(access_token="token", lang="lv").fetch_page("internetveikalos")
+
+    assert search.call_count == 1
+    assert [mention.author for mention in page.mentions] == ["user-lv"]
+
+
+@respx.mock
+def test_threads_language_filter_keeps_a_foreign_reply_in_a_latvian_conversation():
+    reply = _threads_post(
+        "reply", "Shopify 👍", is_reply=True, root_post={"id": "root"}, replied_to={"id": "root"}
+    )
+    respx.get("https://graph.threads.net/keyword_search").mock(
+        return_value=httpx.Response(200, json={"data": [reply]})
+    )
+    respx.get("https://graph.threads.net/root").mock(
+        return_value=httpx.Response(
+            200,
+            json=_threads_post("root", "Kuru platformu izvēlēties interneta veikalam?"),
+        )
+    )
+    respx.get("https://graph.threads.net/root/conversation").mock(
+        return_value=httpx.Response(200, json={"data": [reply]})
+    )
+
+    page = ThreadsSource(access_token="token", lang="lv").fetch_page("Shopify")
+
+    assert [mention.author for mention in page.mentions] == ["user-root"]
+    assert [item.matched for item in page.mentions[0].conversation] == [False, True]
+
+
+@respx.mock
+def test_threads_language_filter_drops_a_foreign_conversation():
+    reply = _threads_post(
+        "reply", "Try Shopify", is_reply=True, root_post={"id": "root"}, replied_to={"id": "root"}
+    )
+    respx.get("https://graph.threads.net/keyword_search").mock(
+        return_value=httpx.Response(200, json={"data": [reply]})
+    )
+    respx.get("https://graph.threads.net/root").mock(
+        return_value=httpx.Response(
+            200, json=_threads_post("root", "Which platform should I pick for my store?")
+        )
+    )
+    respx.get("https://graph.threads.net/root/conversation").mock(
+        return_value=httpx.Response(200, json={"data": [reply]})
+    )
+
+    page = ThreadsSource(access_token="token", lang="lv").fetch_page("Shopify")
+
+    assert page.mentions == []
+
+
+@respx.mock
+def test_threads_without_language_filter_keeps_foreign_posts():
+    respx.get("https://graph.threads.net/keyword_search").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "data": [
+                    _threads_post("en", "internet, do your magic"),
+                    _threads_post("lv", "Pārdod rotaļlietu veikalu un e-komercijas biznesu"),
+                ]
+            },
+        )
+    )
+
+    page = ThreadsSource(access_token="token").fetch_page("internetveikalos")
+
+    assert [mention.author for mention in page.mentions] == ["user-en", "user-lv"]
+
+
+def test_threads_rejects_an_unsupported_language_filter():
+    with pytest.raises(ValueError, match="supports only: lv"):
+        ThreadsSource(access_token="token", lang="en")
+
+
 def test_threads_requires_access_token():
     with pytest.raises(RuntimeError, match="HARKEN_THREADS_ACCESS_TOKEN"):
         ThreadsSource().fetch("ecommerce")
