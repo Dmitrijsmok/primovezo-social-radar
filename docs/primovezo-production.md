@@ -150,12 +150,18 @@ run can retry.
 
 Public keyword search needs both an approved `threads_keyword_search` App Review and a
 **published** Meta app; until then the API returns only the token owner's own posts.
-Threads search has no language parameter, so worldwide brand keywords (`Shopify`,
-`WooCommerce`, `Etsy`) return posts in every language. Primovezo scans set the Threads
-language filter to `lv`: when a keyword returns a full result page with more behind it,
-Harken keeps only posts that look Latvian (Latvian letters or common Latvian words) and
-reads up to ten result pages per request, which stays far below Meta's limit of 2,200
-queries per user in 24 hours. Keywords whose results fit in one page are never filtered.
+
+Limits of the keyword-search API, as observed on 2027-01-01:
+
+- `limit` is ignored. A page holds between 0 and about 20 posts, and a paging cursor is
+  returned even with an empty page, so neither says whether more results exist.
+- A rare keyword can have several empty pages before its posts (`Mozello`: four).
+- A multi-word query does not require every word: `Shopify veikals` returned English
+  Shopify posts without `veikals`, and `Shopify kā` returned Latvian posts without Shopify.
+- A worldwide brand such as `Shopify` gets thousands of posts a day, more than Meta's
+  2,200 queries per user in 24 hours can page through, and the API has no language
+  parameter. Latvian posts that mention only such a brand cannot be found this way;
+  Threads leads come from `Mozello` and the Latvian phrases.
 
 Check configured social sources and Threads token health without exposing secrets:
 

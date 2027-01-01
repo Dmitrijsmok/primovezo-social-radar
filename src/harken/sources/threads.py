@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from datetime import datetime, timezone
 
 import httpx
 
-from harken.language import looks_latvian
 from harken.models import ConversationPost, Mention
 from harken.sources.base import FetchPage, Source
 
@@ -19,10 +17,6 @@ _REPLY_FIELDS = (
     "id,text,username,permalink,timestamp,has_replies,is_reply,"
     "is_reply_owned_by_me,root_post,replied_to"
 )
-_LANGUAGE_FILTERS: dict[str, Callable[[str | None], bool]] = {"lv": looks_latvian}
-# Meta allows 2,200 keyword-search queries per user in 24 hours, so a keyword
-# with worldwide traffic gets a bounded look back, not a full scan.
-_FLOOD_SCAN_PAGES = 10
 
 
 class ThreadsSource(Source):
@@ -33,11 +27,6 @@ class ThreadsSource(Source):
     def __init__(self, access_token: str | None = None, **options):
         super().__init__(**options)
         self.access_token = access_token
-        lang = (options.get("lang") or "").strip().lower()
-        if lang and lang not in _LANGUAGE_FILTERS:
-            supported = ", ".join(sorted(_LANGUAGE_FILTERS))
-            raise ValueError(f"Threads language filter supports only: {supported}")
-        self._language_filter = _LANGUAGE_FILTERS.get(lang)
 
     def fetch(self, query: str, limit: int = 50) -> list[Mention]:
         return self.fetch_page(query, limit=limit).mentions
@@ -53,13 +42,12 @@ class ThreadsSource(Source):
         if not self.access_token:
             raise RuntimeError("Threads requires HARKEN_THREADS_ACCESS_TOKEN")
 
-        page_size = min(limit, 50)
         params = {
             "q": query,
             "search_type": "RECENT",
             "search_mode": "KEYWORD",
             "fields": _RELATION_FIELDS,
-            "limit": page_size,
+            "limit": min(limit, 50),
         }
         if cursor:
             params["after"] = cursor
@@ -69,29 +57,19 @@ class ThreadsSource(Source):
         # Keep the OAuth token out of the URL so it cannot leak into logs.
         headers = {"Authorization": f"Bearer {self.access_token}"}
         with self._client(headers=headers) as client:
-            posts, next_cursor, relation_fallback = _search(client, params)
-            hits = [(post, relation_fallback) for post in posts]
-
-            # Threads search has no language parameter, so a keyword that fills
-            # a page and has more behind it (worldwide traffic, e.g. a brand)
-            # keeps only posts in the wanted language and reads older pages.
-            keep = self._language_filter
-            if keep and next_cursor and len(posts) >= page_size:
-                hits = [hit for hit in hits if keep(hit[0].get("text"))]
-                for _ in range(_FLOOD_SCAN_PAGES - 1):
-                    if len(hits) >= limit or not next_cursor:
-                        break
-                    params["after"] = next_cursor
-                    posts, next_cursor, relation_fallback = _search(client, params)
-                    if not posts:
-                        next_cursor = None
-                        break
-                    hits.extend(
-                        (post, relation_fallback) for post in posts if keep(post.get("text"))
-                    )
+            response = client.get(_API, params=params)
+            # Older/limited keyword-search surfaces may reject reply-only
+            # relationship fields. Keep keyword discovery working, then ask
+            # the media-object endpoint for relation metadata per result.
+            relation_fallback = response.status_code in {400, 403}
+            if relation_fallback:
+                params["fields"] = _BASIC_FIELDS
+                response = client.get(_API, params=params)
+            response.raise_for_status()
+            data = response.json()
 
             mentions: list[Mention] = []
-            for post, relation_fallback in hits:
+            for post in data.get("data", []):
                 post_id = str(post.get("id") or "").strip()
 
                 # Keyword search can return HTTP 200 while omitting relationship
@@ -122,22 +100,9 @@ class ThreadsSource(Source):
                 if mention is not None:
                     mentions.append(mention)
 
-        return FetchPage(mentions, next_cursor)
-
-
-def _search(client: httpx.Client, params: dict) -> tuple[list[dict], str | None, bool]:
-    response = client.get(_API, params=params)
-    # Older/limited keyword-search surfaces may reject reply-only
-    # relationship fields. Keep keyword discovery working, then ask
-    # the media-object endpoint for relation metadata per result.
-    relation_fallback = response.status_code in {400, 403}
-    if relation_fallback:
-        params["fields"] = _BASIC_FIELDS
-        response = client.get(_API, params=params)
-    response.raise_for_status()
-    data = response.json()
-    cursors = (data.get("paging") or {}).get("cursors") or {}
-    return data.get("data", []), cursors.get("after"), relation_fallback
+        paging = data.get("paging") or {}
+        cursors = paging.get("cursors") or {}
+        return FetchPage(mentions, cursors.get("after"))
 
 
 def _mention_with_context(
