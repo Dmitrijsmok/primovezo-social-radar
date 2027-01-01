@@ -148,6 +148,15 @@ remain, Harken calls the Threads refresh endpoint and atomically updates only
 remains in use if a refresh attempt fails while it is still valid, so the next daily
 run can retry.
 
+Public keyword search needs both an approved `threads_keyword_search` App Review and a
+**published** Meta app; until then the API returns only the token owner's own posts.
+Threads search has no language parameter, so worldwide brand keywords (`Shopify`,
+`WooCommerce`, `Etsy`) return posts in every language. Primovezo scans set the Threads
+language filter to `lv`: when a keyword returns a full result page with more behind it,
+Harken keeps only posts that look Latvian (Latvian letters or common Latvian words) and
+reads up to ten result pages per request, which stays far below Meta's limit of 2,200
+queries per user in 24 hours. Keywords whose results fit in one page are never filtered.
+
 Check configured social sources and Threads token health without exposing secrets:
 
 ```bash
